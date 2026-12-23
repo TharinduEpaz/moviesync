@@ -24,8 +24,6 @@ main {
 .wordmark { color: var(--accent); font-size: 23px; font-weight: 900; letter-spacing: -1.3px; }
 .profile { margin-left: auto; display: flex; gap: 10px; align-items: center; min-height: 44px; border: 0; background: transparent; padding: 0; color: var(--muted); font-size: 13px; }
 .profile > span { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 4px; background: #b20710; color: #fff; }
-.screen { margin: 0 -18px 14px; background: #000; }
-.screen video { display: block; width: 100%; max-height: 70vh; aspect-ratio: 16 / 9; background: #000; }
 .hero { position: relative; isolation: isolate; margin: 0 -18px; padding: 28px 18px 30px; overflow: hidden; background: #0d0d0d; }
 .hero::after { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, #0d0d0d 10%, #0d0d0dcc 50%, transparent 100%), linear-gradient(0deg, #141414, transparent 45%); }
 .hero-art { position: absolute; z-index: -2; inset: 0 0 0 25%; overflow: hidden; background: radial-gradient(ellipse at 73% 48%, #7c1922 0%, #27121b 32%, #0d0d0d 72%); }

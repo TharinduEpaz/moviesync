@@ -1,18 +1,26 @@
-import { Capacitor, CapacitorHttp } from '@capacitor/core';
+import { Capacitor, CapacitorHttp, SystemBars } from '@capacitor/core';
 import { Preferences } from '@capacitor/preferences';
 import { Clipboard } from '@capacitor/clipboard';
 import { KeepAwake } from '@capacitor-community/keep-awake';
 import { decodeInvite, encodeInvite, validateConnection } from '../../src/connection.js';
 import { testConnection } from './agent.js';
 import { fetchJson, listRooms } from './rooms.js';
-import { VideoPlayer } from './player.js';
+import { createPlayerView, clock } from '../../src/player-view.js';
+import { MAX_SUBTITLE_BYTES, nameSubtitle, toVtt } from '../../src/subtitles.js';
 import { MobileSession } from './session.js';
 import { ConnectionStore } from './store.js';
 
 const $ = (id) => document.getElementById(id);
 const platform = Capacitor.getPlatform();
 const store = new ConnectionStore({ preferences: Preferences });
-const player = new VideoPlayer($('video'));
+const view = createPlayerView({
+  touch: true,
+  onLeave: () => action(() => session.stop()),
+  onFailure: () => action(async () => { await session.stop(); notice('The movie stopped because part of the file couldn’t be played.'); }),
+});
+// What the session controls: the on-screen player. It reports its new state at
+// once, so the sync engine can share quick skips without waiting in between.
+const player = Object.assign(Object.create(view.player), { open: view.load, close: view.close, settleMs: 0 });
 const session = new MobileSession({
   player,
   emit: stateChanged,
@@ -29,8 +37,9 @@ const getJson = Capacitor.isNativePlatform()
 let state = { ...session.state };
 let connection = null; // { server, room, secret } after Connect, kept in memory only.
 let defaultServer = '';
-let movie = null; // { name, url, size, file }
+let movie = null; // { name, url, size, file, subtitles }
 let busy = true;
+let watching = false; // The player is on screen.
 let roomsLoading = false;
 let roomRequest = 0;
 let roomTimer;
@@ -43,42 +52,49 @@ function controls() {
   $('hero-connection-status').hidden = !connection;
   $('featured-title').textContent = movie ? movieTitle(movie.name) : 'Your next movie night.';
   $('featured-description').textContent = movie
-    ? 'Tonight’s pick. Have your partner choose the same movie, then settle in and watch together.'
+    ? 'Tonight’s pick. Watch it alone, or have your partner choose the same movie and watch together.'
     : 'Your favorite movies. Your favorite person. Pick something to watch and we’ll keep you in sync.';
   $('join').disabled = busy || active() || !connection || !movie;
-  $('join').hidden = active(); $('leave').hidden = !active();
+  $('watch-alone').disabled = busy || active() || !movie;
+  $('join').hidden = $('watch-alone').hidden = active(); $('leave').hidden = !active();
   $('leave').disabled = busy || state.phase === 'stopping';
-  $('leave').textContent = state.phase === 'opening' ? 'Cancel' : state.phase === 'stopping' ? 'Leaving…' : 'Leave movie night';
+  $('leave').textContent = state.phase === 'opening' ? 'Cancel' : state.phase === 'stopping' ? 'Closing…' : state.solo ? 'Stop watching' : 'Leave movie night';
   const chooseLocked = busy || active();
   $('file').disabled = chooseLocked;
   $('choose').setAttribute('aria-disabled', String(chooseLocked));
   $('choose').hidden = active();
   $('choose-label').textContent = movie ? 'Change movie' : 'Choose movie';
+  $('choose-subtitles').hidden = active() || !movie;
+  $('choose-subtitles').setAttribute('aria-disabled', String(chooseLocked)); $('subtitle-files').disabled = chooseLocked;
+  $('subtitles-label').textContent = movie?.subtitles.length ? `Subtitles added (${movie.subtitles.length})` : 'Add subtitles';
   $('open-setup').disabled = busy || active();
   for (const id of ['save-connection', 'copy-invite', 'forget-connection']) $(id).disabled = busy || active();
   $('room').disabled = busy || active() || roomsLoading || !$('room').options.length || !$('server').value.trim();
   $('save-connection').disabled ||= !$('invite').value.trim() && (roomsLoading || !$('room').value);
-  $('screen').hidden = !active() || state.phase === 'opening' && !$('video').currentSrc;
 }
-function time(seconds) {
-  const total = Math.max(0, Math.floor(seconds));
-  const hours = Math.floor(total / 3600);
-  const rest = `${String(Math.floor(total / 60) % 60).padStart(hours ? 2 : 1, '0')}:${String(total % 60).padStart(2, '0')}`;
-  return hours ? `${hours}:${rest}` : rest;
+// Phones go full screen while the player is open. Coming back from another app
+// can bring the system bars back.
+function systemBars() {
+  if (Capacitor.isNativePlatform()) (watching ? SystemBars.hide() : SystemBars.show()).catch(() => {});
 }
 function stateChanged(next) {
   state = next;
   const labels = { idle: 'Ready when you are', opening: 'Opening your movie…', connecting: 'Getting movie night ready…', waiting: 'Waiting for your partner',
-    connected: 'You’re both here', reconnecting: 'Reconnecting…', stopping: 'Leaving movie night…', error: 'Let’s try that again' };
-  const details = { idle: 'Your movie plays right here in MovieSync.', opening: 'We’ll start it paused, ready for you both.', connecting: 'Just a moment.',
+    connected: 'You’re both here', solo: 'Watching alone', reconnecting: 'Reconnecting…', stopping: state.solo ? 'Closing your movie…' : 'Leaving movie night…', error: 'Let’s try that again' };
+  const details = { idle: 'Your movie plays right here in MovieSync.', opening: state.solo ? 'Just a moment.' : 'We’ll start it paused, ready for you both.', connecting: 'Just a moment.',
     waiting: 'Ask your partner to open MovieSync and choose their copy.', connected: 'Press play on either device. You’ll stay in sync.',
+    solo: 'Nothing is shared. Choose Watch together when your partner is ready.',
     reconnecting: 'We’ll bring you back together automatically.', stopping: 'Closing your movie.', error: 'Choose your movie and try again.' };
   $('status').dataset.phase = state.phase; $('status-label').textContent = labels[state.phase] || 'Ready';
   $('session-detail').textContent = details[state.phase] || '';
   $('playback').hidden = !state.playback || !active();
-  if (state.playback) $('playback').textContent = `${state.playback.playing ? 'Playing' : 'Paused'} · ${time(state.playback.position)} / ${time(state.playback.duration)}`;
+  $('playback').textContent = state.playback ? `${state.playback.playing ? 'Playing' : 'Paused'} · ${clock(state.playback.position)} / ${clock(state.playback.duration)}` : '';
   $('mismatch').hidden = !state.warning; $('mismatch').textContent = state.warning || '';
   if (state.error) notice(state.error);
+  const visible = active() && state.opened === true;
+  view.update({ visible, title: movie ? movieTitle(movie.name) : '', phase: state.phase, solo: state.solo === true,
+    status: labels[state.phase] || '', warning: state.warning || '' });
+  if (visible !== watching) { watching = visible; systemBars(); }
   controls();
 }
 async function action(work) {
@@ -182,17 +198,42 @@ $('file').addEventListener('change', () => {
   const file = $('file').files?.[0];
   $('file').value = '';
   if (!file) return;
-  if (movie) URL.revokeObjectURL(movie.url);
+  if (movie) for (const { url } of [movie, ...movie.subtitles]) URL.revokeObjectURL(url);
   // The picked file plays straight from the phone's storage; nothing is uploaded.
-  movie = { name: file.name, size: file.size, url: URL.createObjectURL(file), file };
+  movie = { name: file.name, size: file.size, url: URL.createObjectURL(file), file, subtitles: [] };
   notice('');
   controls();
 });
-$('join').addEventListener('click', () => action(async () => {
-  notice('');
-  session.start(movie);
-  $('screen').hidden = false;
-}));
+// Reads a subtitle file the person picked. The last one added is shown.
+async function readSubtitle(file) {
+  const invalid = () => new Error('That isn’t a subtitle file MovieSync can use. Choose an .srt or .vtt file.');
+  if (file.size > MAX_SUBTITLE_BYTES) throw invalid();
+  const text = toVtt(new Uint8Array(await file.arrayBuffer()));
+  if (!text.includes('-->')) throw invalid();
+  const named = nameSubtitle(file.name, movie.name) ?? { label: movieTitle(file.name), language: '' };
+  const subtitle = { ...named, url: URL.createObjectURL(new Blob([text], { type: 'text/vtt' })), selected: true };
+  for (const other of movie.subtitles) other.selected = false;
+  movie.subtitles.push(subtitle);
+  return subtitle;
+}
+function pickedFiles(input) { const files = [...input.files]; input.value = ''; return files; }
+// Not limited by type: phones often don't recognise .srt files and would grey them out.
+$('subtitle-files').addEventListener('change', (event) => {
+  const files = pickedFiles(event.target);
+  void action(async () => { notice(''); for (const file of files) await readSubtitle(file); });
+});
+$('player-subtitles').addEventListener('change', async (event) => {
+  const [file] = pickedFiles(event.target);
+  if (!file) return;
+  try {
+    const subtitle = await readSubtitle(file);
+    if (watching) view.addSubtitle(subtitle);
+  } catch (error) { view.subtitleHint(error.message); }
+});
+const watch = (solo) => action(async () => { notice(''); session.start(movie, { solo }); });
+$('join').addEventListener('click', () => watch(false));
+$('watch-alone').addEventListener('click', () => watch(true));
+document.addEventListener('visibilitychange', () => { if (!document.hidden && watching) systemBars(); });
 $('leave').addEventListener('click', () => action(() => session.stop()));
 
 (async () => {

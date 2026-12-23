@@ -92,13 +92,13 @@ jobs:
         if: matrix.name == 'linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends vlc ffmpeg xvfb
+          sudo apt-get install -y --no-install-recommends ffmpeg xvfb
           # Electron's sandbox helper must be owned by root, as the .deb installs it.
           sudo chown root:root dist/linux-unpacked/chrome-sandbox
           sudo chmod 4755 dist/linux-unpacked/chrome-sandbox
           export MOVIESYNC_APP_BINARY="$PWD/dist/linux-unpacked/moviesync"
           xvfb-run -a npm run test:desktop
-          xvfb-run -a npm run test:desktop:vlc
+          xvfb-run -a npm run test:desktop:player
 
       - uses: actions/upload-artifact@v4
         with:

@@ -4,7 +4,7 @@
 
 - An Apple Silicon Mac (M1 or newer) for the `arm64` installer.
 - macOS 13 Ventura or newer.
-- The MovieSync installer shared by the developer. VLC is included.
+- The MovieSync installer shared by the developer.
 
 ## Installation
 
@@ -46,7 +46,7 @@ No output means the signature check passed. Share any error output with the deve
 2. Put your movie in that folder. Your partner needs the same movie file on their Mac.
 3. Select the movie in MovieSync and click **Watch together** on both Macs.
 4. Wait for **You’re both here**, then use the movie player's controls.
-5. Click **Leave movie night** when finished.
+5. Click the arrow at the top left when finished.
 
 ## Build an installer from source
 

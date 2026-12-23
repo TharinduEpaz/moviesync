@@ -1,5 +1,5 @@
-// Drives a <video> element with the same interface as VlcPlayer in src/vlc.js,
-// so the shared SyncEngine works unchanged on phones.
+// Drives a <video> element for the shared SyncEngine, on phones and in the
+// desktop app.
 
 function waitFor(video, events, timeout) {
   return new Promise((resolve, reject) => {
@@ -10,7 +10,7 @@ function waitFor(video, events, timeout) {
       error ? reject(error) : resolve();
     };
     const ok = () => done();
-    const fail = () => done(new Error('This phone can’t play that movie file.'));
+    const fail = () => done(new Error('This device can’t play that movie file.'));
     const timer = setTimeout(() => done(new Error('The movie took too long to open.')), timeout);
     for (const name of events) video.addEventListener(name, ok, { once: true });
     video.addEventListener('error', fail, { once: true });
@@ -37,7 +37,7 @@ export class VideoPlayer {
     try {
       await loaded;
       signal?.throwIfAborted();
-      if (!(video.duration > 0) || !Number.isFinite(video.duration)) throw new Error('This phone can’t play that movie file.');
+      if (!(video.duration > 0) || !Number.isFinite(video.duration)) throw new Error('This device can’t play that movie file.');
       video.pause();
       await this.seek(0);
       return { duration: video.duration, size };

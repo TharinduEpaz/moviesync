@@ -3,18 +3,14 @@
   "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "Watch local movies together with VLC on macOS, Windows and Linux",
+  "description": "Watch local movies together on macOS, Windows and Linux",
   "main": "desktop/main.js",
   "author": "MovieSync",
   "engines": {
     "node": ">=22"
   },
-  "bin": {
-    "moviesync": "bin/moviesync.js"
-  },
   "scripts": {
     "start": "node src/server.js",
-    "watch": "node bin/moviesync.js",
     "desktop": "electron .",
     "icons": "electron scripts/make-icons.cjs",
     "icons:mobile": "electron mobile/scripts/make-icons.cjs",
@@ -26,9 +22,8 @@
     "dist:win": "node scripts/build-win.js nsis",
     "dist:linux": "electron-builder --linux AppImage deb --x64 --publish never",
     "test": "node --test",
-    "test:vlc": "node scripts/smoke-vlc.js",
     "test:desktop": "node scripts/smoke-desktop.js",
-    "test:desktop:vlc": "node scripts/smoke-desktop-vlc.js",
+    "test:desktop:player": "node scripts/smoke-desktop-player.js",
     "test:mobile": "node scripts/smoke-mobile.js",
     "check": "node scripts/check.js"
   },
@@ -51,7 +46,6 @@
     "artifactName": "MovieSync-${version}-${arch}.${ext}",
     "mac": {
       "identity": "-",
-      "signIgnore": ["/VLC\\.app($|/)"],
       "icon": "desktop/icon.icns",
       "category": "public.app-category.entertainment",
       "hardenedRuntime": true,
@@ -78,7 +72,7 @@
       "artifactName": "MovieSync-${version}-${arch}.${ext}"
     },
     "deb": {
-      "depends": ["libgtk-3-0", "libnotify4", "libnss3", "libxss1", "libxtst6", "xdg-utils", "libatspi2.0-0", "libuuid1", "libsecret-1-0", "vlc"]
+      "depends": ["libgtk-3-0", "libnotify4", "libnss3", "libxss1", "libxtst6", "xdg-utils", "libatspi2.0-0", "libuuid1", "libsecret-1-0"]
     },
     "nsis": {
       "oneClick": false,

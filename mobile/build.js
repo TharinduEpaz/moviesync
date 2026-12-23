@@ -24,4 +24,5 @@ await build({
   logLevel: 'warning',
 });
 for (const file of ['index.html', 'styles.css']) await copyFile(join(root, 'web', file), join(out, file));
+await copyFile(join(root, '..', 'src', 'player.css'), join(out, 'player.css'));
 console.log(`Built MovieSync ${version} for mobile in www/.`);

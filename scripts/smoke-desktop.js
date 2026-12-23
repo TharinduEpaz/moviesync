@@ -35,10 +35,10 @@ try {
   assert.equal(await page.evaluate(() => typeof window.process), 'undefined');
   assert.equal(await application.evaluate(({ app }) => app.getPath('userData')), profile);
   const data = await page.evaluate(() => window.moviesync.init());
-  assert.deepEqual(Object.keys(data).sort(), ['connection', 'defaultServer', 'player', 'state', 'version']);
+  assert.deepEqual(Object.keys(data).sort(), ['connection', 'defaultServer', 'state', 'version']);
   assert.equal(data.connection, null);
   assert.deepEqual(await page.evaluate(() => Object.keys(window.moviesync).sort()),
-    ['copyInvite', 'forgetConnection', 'init', 'listMovies', 'listRooms', 'onState', 'openMovies', 'saveConnection', 'start', 'stop']);
+    ['copyInvite', 'forgetConnection', 'init', 'listMovies', 'listRooms', 'onPlayerCommand', 'onState', 'openMovies', 'saveConnection', 'start', 'stop']);
   assert.equal(await page.locator('#setup').isVisible(), true, 'A fresh install opens connection setup');
   assert.equal(await page.locator('#join').isDisabled(), true);
   await mkdir('artifacts', { recursive: true });

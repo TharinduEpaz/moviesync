@@ -1,19 +1,23 @@
 import { app, BrowserWindow, ipcMain, protocol, net, shell, Menu, powerSaveBlocker, safeStorage, clipboard } from 'electron';
-import { access, mkdir } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { listMovies, moviesDirectory } from './library.js';
 import { loadServer, validateConnection } from './config.js';
 import { DesktopSession } from './session.js';
 import { ConnectionStore, decodeInvite, encodeInvite, testConnection, listRooms } from './settings.js';
-import { defaultVlcBinary, vlcBinary } from '../src/vlc.js';
+import { PlayerBridge, openMovie } from './app-player.js';
+import { serveFile } from './media.js';
+import { findSubtitles, readSubtitles } from './subtitles.js';
 
 const directory = dirname(fileURLToPath(import.meta.url));
 const appUrl = 'moviesync://app/index.html';
-protocol.registerSchemesAsPrivileged([{ scheme: 'moviesync', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
+protocol.registerSchemesAsPrivileged([{ scheme: 'moviesync', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 let window;
 let session;
-let playerAvailable = false;
+// The one movie the page may load, under an address that changes every time.
+let openMedia = null;
 let store;
 let connectionSource = null;
 let defaultServer = '';
@@ -52,6 +56,12 @@ function handle(name, action) {
     catch (error) { return { ok: false, error: error.message }; }
   });
 }
+async function publishMovie(file) {
+  const id = randomUUID();
+  const subtitles = await findSubtitles(file);
+  openMedia = { id, file, subtitles };
+  return { url: `/media/${id}/movie`, subtitles: subtitles.map(({ label, language }, index) => ({ url: `/media/${id}/${index}`, label, language })) };
+}
 async function boot() {
   app.setName('MovieSync');
   if (!app.isPackaged) {
@@ -65,22 +75,33 @@ async function boot() {
     try { defaultServer = await loadServer({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, root: join(directory, '..') }); }
     catch { /* People can enter a server address in setup. */ }
   }
-  const binary = app.isPackaged
-    // Mac and Windows builds bundle VLC; Linux builds use the system's VLC.
-    ? process.platform === 'linux' ? defaultVlcBinary() : vlcBinary(join(process.resourcesPath, process.platform === 'darwin' ? 'VLC.app' : 'VLC'))
-    : process.env.MOVIESYNC_VLC_APP ? vlcBinary(process.env.MOVIESYNC_VLC_APP) : defaultVlcBinary();
-  try { await access(binary); playerAvailable = true; } catch { playerAvailable = false; }
-  session = new DesktopSession({ emit: broadcast, connection: null, binary });
-  const resources = new Map([['/index.html', 'index.html'], ['/styles.css', 'styles.css'], ['/renderer.js', 'renderer.js'], ['/icon.svg', 'icon.svg']]);
-  protocol.handle('moviesync', (request) => {
+  const bridge = new PlayerBridge((message) => {
+    if (!window || window.isDestroyed()) throw new Error('The window is closed.');
+    window.webContents.send('player:command', message);
+  });
+  session = new DesktopSession({ emit: broadcast, connection: null,
+    open: (file, options) => openMovie(file, { ...options, bridge, source: publishMovie }) });
+  const resources = new Map([['/index.html', 'index.html'], ['/styles.css', 'styles.css'], ['/renderer.js', 'renderer.js'], ['/icon.svg', 'icon.svg'],
+    ...['player-view.js', 'player.css', 'video-player.js'].map((name) => [`/src/${name}`, `../src/${name}`])]);
+  protocol.handle('moviesync', async (request) => {
     const url = new URL(request.url);
+    const [, area, id, track] = url.pathname.split('/');
+    if (url.hostname === 'app' && area === 'media') {
+      const media = openMedia?.id === id ? openMedia : null;
+      try {
+        if (media && track === 'movie') return await serveFile(media.file, request);
+        const subtitles = media?.subtitles[Number(track)];
+        if (subtitles) return new Response(await readSubtitles(subtitles.file), { headers: { 'Content-Type': 'text/vtt; charset=utf-8' } });
+      } catch { /* The file was moved or can't be read. */ }
+      return new Response('Not found', { status: 404 });
+    }
     const resource = url.hostname === 'app' ? resources.get(url.pathname) : null;
     if (!resource) return new Response('Not found', { status: 404 });
     return net.fetch(pathToFileURL(join(directory, resource)).href);
   });
   // The secret never crosses into the renderer: it can be replaced or copied
   // inside an invite code (by the main process), but not read back.
-  handle('app:init', () => ({ state: session.state, version: app.getVersion(), player: playerAvailable, connection: connectionSummary(), defaultServer }));
+  handle('app:init', () => ({ state: session.state, version: app.getVersion(), connection: connectionSummary(), defaultServer }));
   handle('settings:rooms', (server) => listRooms(server));
   handle('settings:save', async (input) => {
     if (session.active) throw new Error('Leave movie night before changing the connection.');
@@ -123,21 +144,21 @@ async function boot() {
     } catch { throw new Error('Could not open your Movies folder. Please try again.'); }
   });
   handle('session:start', (input) => {
-    if (!playerAvailable) throw new Error('MovieSync couldn’t find its video player. Please reinstall MovieSync.');
-    if (!session.connection) throw new Error('Set up the connection first.');
+    const solo = input?.solo === true;
+    if (!solo && !session.connection) throw new Error('Set up the connection first.');
     if (typeof input?.movie !== 'string' || !input.movie || input.movie.length > 4096) throw new Error('Choose a movie first.');
-    return session.start({ movie: input.movie });
+    return session.start({ movie: input.movie, solo });
   });
+  handle('player:reply', (reply) => bridge.reply(reply));
   handle('session:stop', () => session.stop());
-  const notices = { label: 'Open Source Notices', click: () => shell.openPath(join(app.isPackaged ? process.resourcesPath : join(directory, 'third-party'), 'VLC-NOTICES.txt')) };
   Menu.setApplicationMenu(Menu.buildFromTemplate(process.platform === 'darwin' ? [
-    { label: 'MovieSync', submenu: [{ role: 'about' }, notices, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] },
+    { label: 'MovieSync', submenu: [{ role: 'about' }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] },
     { role: 'editMenu' }, { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'zoom' }, { role: 'close' }] },
   ] : [
     // Windows and Linux have no app menu, so About and Quit live under File and Help.
     { label: 'File', submenu: [{ role: 'quit', label: 'Exit' }] },
     { role: 'editMenu' }, { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'close' }] },
-    { label: 'Help', submenu: [notices, { type: 'separator' }, { role: 'about' }] },
+    { label: 'Help', submenu: [{ role: 'about' }] },
   ]));
   createWindow();
   app.on('activate', () => { if (window && !window.isDestroyed()) window.show(); else createWindow(); });
@@ -147,11 +168,14 @@ function createWindow() {
     width: 960, height: 820, minWidth: 500, minHeight: 600, show: false,
     title: 'MovieSync', backgroundColor: '#141414',
     ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' } : { autoHideMenuBar: true }),
-    webPreferences: { preload: join(directory, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+    webPreferences: { preload: join(directory, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true,
+      // Chromium pauses or slows hidden pages, which would pause your partner too.
+      backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required',
+      enableBlinkFeatures: 'AudioVideoTracks' }, // Lists a movie's audio languages.
   });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event, target) => { if (target !== appUrl) event.preventDefault(); });
-  window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  window.webContents.session.setPermissionRequestHandler((_contents, permission, callback) => callback(permission === 'fullscreen'));
   window.once('ready-to-show', () => window.show());
   window.on('close', (event) => { if (!shuttingDown) { event.preventDefault(); app.quit(); } });
   window.loadURL(appUrl);

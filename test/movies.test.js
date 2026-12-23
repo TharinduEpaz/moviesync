@@ -44,3 +44,8 @@ test('outside paths and symlinks cannot bypass the dedicated movie folder', asyn
     await assert.rejects(resolveMovieFile('linked.mkv', { home }), /symlinks must point/);
   }
 });
+
+test('the movie folder follows each system’s convention', () => {
+  assert.equal(moviesDirectory('/home', 'darwin'), join('/home', 'Movies', 'moviesync'));
+  for (const platform of ['win32', 'linux']) assert.equal(moviesDirectory('/home', platform), join('/home', 'Videos', 'moviesync'));
+});

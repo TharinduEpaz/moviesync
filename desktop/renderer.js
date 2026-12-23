@@ -1,21 +1,20 @@
+import { createPlayerView, clock } from './src/player-view.js';
+
 const api = window.moviesync;
 const $ = (id) => document.getElementById(id);
 let movies = [];
 let selectedMovie = localStorage.getItem('movie') || '';
 let state = { phase: 'idle' };
-let player = false;
 let connection = null;
 let defaultServer = '';
 let roomsLoading = false;
 let roomRequest = 0;
 let roomTimer;
-const ready = () => player && Boolean(connection);
+const ready = () => Boolean(connection);
 let busy = true;
 const device = /^Mac/.test(navigator.platform) ? 'Mac' : 'computer';
+document.body.classList.toggle('mac', device === 'Mac');
 if (device !== 'Mac') document.querySelector('.titlebar').hidden = true; // Other systems draw their own title bar.
-const playerMissing = /Linux/.test(navigator.platform)
-  ? 'MovieSync needs VLC. Install it with your package manager (for example: sudo apt install vlc), then restart MovieSync.'
-  : 'MovieSync couldn’t find VLC. Reinstall MovieSync, or install VLC if you run it from source.';
 const basicProtection = 'Connected. This computer has no password keyring, so your secret is stored with basic protection only. Anyone who can read your files could recover it.';
 const active = () => !['idle', 'error'].includes(state.phase);
 function notice(message) { $('notice').textContent = message; $('notice').hidden = !message; }
@@ -32,9 +31,10 @@ function controls() {
   for (const id of ['save-connection', 'copy-invite', 'forget-connection']) $(id).disabled = busy || active();
   $('room').disabled = busy || active() || roomsLoading || !$('room').options.length || !$('server').value.trim();
   $('save-connection').disabled ||= !$('invite').value.trim() && (roomsLoading || !$('room').value);
-  $('join').hidden = active(); $('leave').hidden = !active();
+  $('watch-alone').disabled = busy || active() || !selectedMovie;
+  $('join').hidden = $('watch-alone').hidden = active(); $('leave').hidden = !active();
   $('leave').disabled = busy || state.phase === 'stopping';
-  $('leave').textContent = state.phase === 'opening' ? 'Cancel' : state.phase === 'stopping' ? 'Leaving…' : 'Leave movie night';
+  $('leave').textContent = state.phase === 'opening' ? 'Cancel' : state.phase === 'stopping' ? 'Closing…' : state.solo ? 'Stop watching' : 'Leave movie night';
   $('refresh').disabled = busy || active();
   for (const radio of document.querySelectorAll('input[name=movie]')) radio.disabled = busy || active();
 }
@@ -68,20 +68,26 @@ async function refresh() {
   if (!movies.some((movie) => movie.name === selectedMovie)) selectedMovie = movies.length === 1 ? movies[0].name : '';
   renderMovies();
 }
-function time(seconds) { const total = Math.max(0, Math.floor(seconds)); return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`; }
+const view = createPlayerView({
+  onLeave: () => action(() => api.stop()),
+  onFailure: () => action(async () => { await api.stop(); notice('The movie stopped because part of the file couldn’t be played.'); }),
+});
 function stateChanged(next) {
   state = next;
   const labels = { idle: 'Ready when you are', opening: 'Opening your movie…', connecting: 'Getting movie night ready…', waiting: 'Waiting for your partner',
-    connected: 'You’re both here', reconnecting: 'Reconnecting…', stopping: 'Leaving movie night…', error: 'Let’s try that again' };
-  const details = { idle: 'Your movie opens in its own window.', opening: 'We’ll start it paused, ready for you both.', connecting: 'Just a moment.',
-    waiting: 'Ask your partner to open MovieSync and choose their copy.', connected: 'Press play in either player. You’ll stay in sync.',
-    reconnecting: 'We’ll bring you back together automatically.', stopping: 'Closing your movie window.', error: 'Choose your movie and try again.' };
+    connected: 'You’re both here', solo: 'Watching alone', reconnecting: 'Reconnecting…', stopping: state.solo ? 'Closing your movie…' : 'Leaving movie night…', error: 'Let’s try that again' };
+  const details = { idle: 'Your movie plays right here in MovieSync.', opening: state.solo ? 'Just a moment.' : 'We’ll start it paused, ready for you both.', connecting: 'Just a moment.',
+    waiting: 'Ask your partner to open MovieSync and choose their copy.', connected: 'Press play on either side. You’ll stay in sync.',
+    solo: 'Nothing is shared. Choose Watch together when your partner is ready.',
+    reconnecting: 'We’ll bring you back together automatically.', stopping: 'Closing your movie.', error: 'Choose your movie and try again.' };
   $('status').dataset.phase = state.phase; $('status-label').textContent = labels[state.phase] || 'Ready';
   $('session-detail').textContent = details[state.phase] || '';
   $('playback').hidden = !state.playback || !active();
-  if (state.playback) $('playback').textContent = `${state.playback.playing ? 'Playing' : 'Paused'} · ${time(state.playback.position)} / ${time(state.playback.duration)}`;
+  $('playback').textContent = state.playback ? `${state.playback.playing ? 'Playing' : 'Paused'} · ${clock(state.playback.position)} / ${clock(state.playback.duration)}` : '';
   $('mismatch').hidden = !state.warning; $('mismatch').textContent = state.warning || '';
   if (state.error) notice(state.error);
+  view.update({ visible: active() && state.opened, title: movieTitle(state.movie || ''), phase: state.phase, solo: state.solo === true,
+    status: labels[state.phase] || '', warning: state.warning || '' });
   controls();
 }
 async function action(work) {
@@ -155,7 +161,6 @@ $('save-connection').addEventListener('click', () => setupAction(async () => {
   $('secret').value = ''; $('invite').value = '';
   $('setup').hidden = true; notice('');
   if (connection.protection === 'basic') notice(basicProtection);
-  if (!player) notice(playerMissing);
 }));
 $('copy-invite').addEventListener('click', () => setupAction(async () => {
   await api.copyInvite();
@@ -168,19 +173,24 @@ $('forget-connection').addEventListener('click', () => setupAction(async () => {
 }));
 $('refresh').addEventListener('click', () => action(refresh));
 $('open-folder').addEventListener('click', () => action(() => api.openMovies()));
-$('join').addEventListener('click', () => action(async () => { notice(''); localStorage.setItem('movie', selectedMovie); await api.start(selectedMovie); }));
+const watch = (solo) => action(async () => {
+  notice(''); localStorage.setItem('movie', selectedMovie);
+  await api.start(selectedMovie, { solo });
+});
+$('join').addEventListener('click', () => watch(false));
+$('watch-alone').addEventListener('click', () => watch(true));
 $('leave').addEventListener('click', () => action(() => api.stop()));
 window.addEventListener('focus', () => { if (!active() && !busy) action(refresh); });
+api.onPlayerCommand(view.command);
 api.onState(stateChanged);
 (async () => {
   try {
-    const data = await api.init(); player = data.player; connection = data.connection; defaultServer = data.defaultServer || '';
+    const data = await api.init(); connection = data.connection; defaultServer = data.defaultServer || '';
     if (device !== 'Mac') {
       document.querySelector('.hero-note').textContent = 'Same movie on both computers. One shared moment.';
       document.querySelector('footer span').textContent = 'Your movies stay on your computer.';
     }
     $('version').textContent = `MovieSync ${data.version}`; stateChanged(data.state);
-    if (!player) notice(playerMissing);
     if (!connection) openSetup();
     await refresh();
   } catch (error) { notice(error.message); }

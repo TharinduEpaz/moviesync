@@ -9,7 +9,8 @@ import { editRooms, initializeRooms, passwordRecord } from '../src/rooms.js';
 import { decodeInvite, encodeInvite } from '../src/connection.js';
 import { runAgent, testConnection } from '../mobile/web/agent.js';
 import { runAgent as runDesktopAgent } from '../src/agent.js';
-import { VideoPlayer } from '../mobile/web/player.js';
+import { VideoPlayer } from '../src/video-player.js';
+import { nameSubtitle } from '../src/subtitles.js';
 import { MobileSession } from '../mobile/web/session.js';
 import { ConnectionStore } from '../mobile/web/store.js';
 import { listRooms } from '../mobile/web/rooms.js';
@@ -140,7 +141,7 @@ test('a phone and a computer can share a room', async (t) => {
   const controller = new AbortController();
   t.after(() => controller.abort());
   const phone = new VideoPlayer(new FakeVideo(600));
-  const computer = new VideoPlayer(new FakeVideo(600)); // Stands in for VLC on the desktop.
+  const computer = new VideoPlayer(new FakeVideo(600));
   const media = await phone.open('blob:movie', { size: 1000 });
   await computer.open('blob:movie', { size: 1000 });
   const peers = [];
@@ -232,4 +233,30 @@ test('the phone session reports the same phases as the desktop and cleans up', a
   failing.start({ name: 'b.mp4', url: 'blob:b', size: 1 });
   await until(() => failing.state.phase === 'error' && !failing.active);
   assert.equal(failing.state.error.includes(secret), false);
+});
+
+test('a phone can watch alone, without a server, and keep its subtitles', async () => {
+  const video = new FakeVideo();
+  const player = new VideoPlayer(video);
+  const opened = [];
+  const open = player.open.bind(player);
+  player.open = (url, options) => { opened.push(options.subtitles); return open(url, options); };
+  const awake = [];
+  const session = new MobileSession({ player, emit: () => {}, agent: async () => assert.fail('Nothing is shared'),
+    keepAwake: { on: async () => awake.push('on'), off: async () => awake.push('off') } });
+  const subtitles = [{ label: 'English' }];
+  session.start({ name: 'a.mp4', url: 'blob:a', size: 1, subtitles }, { solo: true });
+  assert.equal(session.state.opened, false);
+  await until(() => session.state.playback?.playing);
+  assert.equal(session.state.phase, 'solo'); assert.equal(session.state.opened, true); assert.equal(session.state.solo, true);
+  assert.deepEqual(opened, [subtitles]);
+  await session.stop();
+  assert.equal(session.state.phase, 'idle'); assert.equal(video.currentSrc, ''); assert.deepEqual(awake, ['on', 'off']);
+});
+
+test('picked subtitle files are named after their language when they match the movie', () => {
+  assert.deepEqual(nameSubtitle('Film.en.srt', 'film.mp4'), { label: 'English', language: 'en' });
+  assert.deepEqual(nameSubtitle('Film.srt', 'Film.mp4'), { label: 'Subtitles', language: '' });
+  assert.equal(nameSubtitle('Other.srt', 'Film.mp4'), null);
+  assert.equal(nameSubtitle('Filmed.srt', 'Film.mp4'), null);
 });

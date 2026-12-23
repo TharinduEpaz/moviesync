@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, symlink, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { EventEmitter } from 'node:events';
 import { validateConnection, loadServer } from '../desktop/config.js';
 import { listMovies, moviesDirectory } from '../desktop/library.js';
 
@@ -51,14 +50,13 @@ test('library lists nested movies and excludes outside symlinks and non-video fi
   await trySymlink(t, join(home, 'outside.mp4'), join(root, 'escape.mp4'));
   assert.deepEqual(await listMovies({ home }), [{ name: 'Weekend/Film.MKV' }]);
 });
-test('session uses fixed connection and player, maps status, and cleans up on leave', async () => {
+test('session uses the fixed connection, maps status, and cleans up on leave', async () => {
   const updates = [];
-  let killed = false;
-  const child = new EventEmitter(); child.kill = () => { killed = true; };
+  let closed = false;
   let connected;
   const started = new Promise((resolve) => { connected = resolve; });
-  const session = new DesktopSession({ connection: config, binary: '/bundled/VLC', emit: (state) => updates.push(state), resolveFile: async (file) => file,
-    launch: async (_file, options) => { assert.equal(options.binary, '/bundled/VLC'); return { player: {}, child, media: {} }; },
+  const session = new DesktopSession({ connection: config, emit: (state) => updates.push(state), resolveFile: async (file) => file,
+    open: async () => ({ player: {}, close: async () => { closed = true; }, media: {} }),
     agent: async ({ signal, onEvent, url, secret }) => {
       assert.equal(url, 'wss://relay.example.com/ws'); assert.equal(secret, config.secret);
       onEvent({ type: 'connecting' }); onEvent({ type: 'joined' }); onEvent({ type: 'peers', count: 2 });
@@ -69,25 +67,40 @@ test('session uses fixed connection and player, maps status, and cleans up on le
   session.start({ movie: 'film.mkv', server: 'ws://attacker', secret: 'attacker', room: 'attacker' });
   await started; assert.equal(session.state.phase, 'connected'); assert.match(session.state.warning, /same movie version/);
   assert.throws(() => session.start({ movie: 'film.mkv' }), /Leave/);
-  await session.stop(); assert.equal(session.state.phase, 'idle'); assert.equal(killed, true);
+  await session.stop(); assert.equal(session.state.phase, 'idle'); assert.equal(closed, true);
   assert.equal(JSON.stringify(updates).includes(config.secret), false);
   assert.equal(JSON.stringify(updates).includes('relay.example.com'), false);
 });
-test('cancel during launch cleans up, and errors never reveal connection details', async () => {
-  let finishLaunch;
-  let killed = false;
-  const child = new EventEmitter(); child.kill = () => { killed = true; };
+test('cancel while opening cleans up, and errors never reveal connection details', async () => {
+  let finishOpening;
+  let closed = false;
+  const close = async () => { closed = true; };
   const session = new DesktopSession({ connection: config, emit() {}, resolveFile: async (file) => file,
-    launch: () => new Promise((resolve) => { finishLaunch = resolve; }), agent: async () => assert.fail('Cancelled launch must not join'),
+    open: () => new Promise((resolve) => { finishOpening = resolve; }), agent: async () => assert.fail('A cancelled movie must not join'),
   });
   session.start({ movie: 'film.mkv' }); await new Promise((resolve) => setImmediate(resolve));
-  const stopping = session.stop(); finishLaunch({ child, player: {}, media: {} });
-  await stopping; assert.equal(killed, true); assert.equal(session.state.phase, 'idle');
-  session.launch = async () => ({ child, player: {}, media: {} });
+  const stopping = session.stop(); finishOpening({ close, player: {}, media: {} });
+  await stopping; assert.equal(closed, true); assert.equal(session.state.phase, 'idle');
+  session.open = async () => ({ close, player: {}, media: {} });
   session.agent = async () => { throw new Error(`Failed ${config.server} ${config.secret}`); };
   session.start({ movie: 'film.mkv' }); await session.active.task;
   assert.equal(session.state.phase, 'error'); assert.equal(session.state.error.includes(config.secret), false);
   assert.equal(session.state.error.includes('wss:'), false);
+});
+test('watching alone plays without a connection and never joins a room', async () => {
+  let closed = false; let played = 0; let failures = 1;
+  const player = { play: async () => { played++; }, status: async () => {
+    if (failures-- > 0) throw new Error('Busy');
+    return { playing: true, position: 5, duration: 60, rate: 1 };
+  } };
+  let shown; const playing = new Promise((resolve) => { shown = resolve; });
+  const session = new DesktopSession({ emit: (state) => { if (state.playback) shown(); }, resolveFile: async (file) => file,
+    open: async () => ({ player, close: async () => { closed = true; }, media: {} }), agent: async () => assert.fail('Watching alone must not join a room') });
+  session.start({ movie: 'film.mkv', solo: true });
+  await playing;
+  assert.equal(session.state.phase, 'solo'); assert.equal(played, 1);
+  assert.deepEqual(session.state.playback, { playing: true, position: 5, duration: 60 });
+  await session.stop(); assert.equal(session.state.phase, 'idle'); assert.equal(closed, true);
 });
 test('unconfigured previews cannot start a session', () => {
   const session = new DesktopSession({ emit() {} });

@@ -6,7 +6,8 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>MovieSync</title>
   <link rel="stylesheet" href="styles.css">
-  <script src="renderer.js" defer></script>
+  <link rel="stylesheet" href="src/player.css">
+  <script type="module" src="renderer.js"></script>
 </head>
 <body>
   <div class="titlebar">MovieSync</div>
@@ -44,6 +45,7 @@
         <p id="featured-description" class="hero-description">Your favorite movies. Your favorite person.<br>Pick something to watch and we’ll keep you in sync.</p>
         <div class="hero-actions">
           <button id="join" type="button" class="primary" disabled><span aria-hidden="true">▶</span> Watch together</button>
+          <button id="watch-alone" type="button" class="secondary" disabled>Watch alone</button>
           <button id="leave" type="button" class="primary secondary" hidden>Leave movie night</button>
           <button id="open-folder" class="secondary add-button" type="button"><span aria-hidden="true">＋</span> Add movies</button>
         </div>
@@ -54,11 +56,12 @@
       <div class="library-heading"><h2>My library <span id="movie-count"></span></h2><button id="refresh" type="button" class="text-button"><span aria-hidden="true">↻</span> Refresh</button></div>
       <div id="movie-list" class="movie-list" role="group" aria-label="Movies"></div>
       <div id="empty" class="empty" hidden><span class="empty-icon" aria-hidden="true">＋</span><div><h3>A great night starts with a movie.</h3><p>Click Add movies, then put your movie in the folder that opens.<br>Make sure your partner has the same copy.</p></div></div>
-      <p class="library-hint">Choose a movie, then press Watch together.</p>
+      <p class="library-hint">Choose a movie, then press Watch together, or Watch alone to play it just for you.</p>
     </section>
-    <section class="together" aria-label="Movie night status"><div class="session-copy"><div id="status" class="status" role="status" data-phase="idle"><span class="dot"></span><span id="status-label">Ready when you are</span></div><p id="session-detail">Your movie opens in its own window.</p><p id="playback" hidden></p></div><span class="session-badge">WATCH TOGETHER</span></section>
+    <section class="together" aria-label="Movie night status"><div class="session-copy"><div id="status" class="status" role="status" data-phase="idle"><span class="dot"></span><span id="status-label">Ready when you are</span></div><p id="session-detail">Your movie plays right here in MovieSync.</p><p id="playback" hidden></p></div><span class="session-badge">WATCH TOGETHER</span></section>
     <div id="mismatch" class="notice" role="alert" hidden></div>
     <footer><span>Your movies stay on your Mac.</span><span id="version">MovieSync</span></footer>
   </main>
+  <section id="player" class="player" aria-label="Movie player" tabindex="-1" hidden></section>
 </body>
 </html>

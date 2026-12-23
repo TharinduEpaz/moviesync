@@ -1,0 +1,91 @@
+/* The player fills the window. Its controls fade out while the movie plays. */
+body.watching { overflow: hidden; }
+.player { position: fixed; inset: 0; z-index: 10; background: #000; outline: none; user-select: none; -webkit-user-select: none; touch-action: manipulation; -webkit-app-region: no-drag; }
+.player > video { width: 100%; height: 100%; object-fit: contain; }
+.player > video::cue { background: transparent; color: #fff; font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; text-shadow: 0 0 4px #000, 0 2px 3px #000; }
+/* Lift subtitles above the controls while those are showing. */
+.player > video::-webkit-media-text-track-container { transition: transform .3s; }
+.player:not(.idle) > video::-webkit-media-text-track-container { transform: translateY(-100px); }
+.player button { display: grid; place-items: center; position: relative; width: 48px; height: 48px; padding: 0; border: 0; background: transparent; color: #fff; }
+.player button:focus-visible { outline-offset: -2px; border-radius: 4px; }
+.player svg { width: 34px; height: 34px; fill: currentColor; transition: transform .15s; }
+.player button:hover svg { transform: scale(1.18); }
+.player-top, .player-bottom, .player-warning { transition: opacity .3s; }
+.player-top { position: absolute; inset: 0 0 auto; display: flex; align-items: center; justify-content: space-between; padding: 18px 28px 50px 20px; background: linear-gradient(#000000b3, transparent); pointer-events: none; }
+.player-top > * { pointer-events: auto; }
+.player-bottom { position: absolute; inset: auto 0 0; padding: 70px 28px 16px; background: linear-gradient(transparent, #000000d9); pointer-events: none; }
+.player-bottom > * { pointer-events: auto; }
+.player.idle { cursor: none; }
+.player.idle .player-top, .player.idle .player-bottom { opacity: 0; pointer-events: none; }
+.player.idle .player-top > *, .player.idle .player-bottom > * { pointer-events: none; }
+.player .status { padding: 8px 14px; border-radius: 20px; background: #00000080; }
+/* Leaves room for the window buttons on a Mac. */
+body.mac .player:not(.fullscreen) .player-top { padding-top: 40px; }
+.player-warning { position: absolute; top: 84px; left: 28px; right: 28px; max-width: 460px; margin: 0; }
+.player-timeline { display: flex; align-items: center; gap: 16px; }
+.player-track { position: relative; flex: 1; display: flex; }
+#remaining { min-width: 48px; text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; }
+.player input[type=range] { appearance: none; width: 100%; height: 20px; margin: 0; background: transparent; cursor: pointer; }
+.player input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--accent) var(--progress, 0%), #ffffff4d var(--progress, 0%)); transition: height .1s; }
+.player input[type=range]:hover::-webkit-slider-runnable-track { height: 6px; }
+.player input[type=range]::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; margin-top: -6px; border-radius: 50%; background: var(--accent); }
+.player input[type=range]:hover::-webkit-slider-thumb { margin-top: -5px; }
+.player input[type=range]:focus-visible { outline: 2px solid #fff; outline-offset: 2px; border-radius: 4px; }
+.player-preview { position: absolute; bottom: 28px; width: 200px; transform: translateX(-50%); text-align: center; pointer-events: none; }
+.player-preview video { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #000; border: 2px solid #ffffffb3; border-radius: 4px; }
+.player-preview span { display: inline-block; margin-top: 6px; font-size: 13px; font-weight: 700; text-shadow: 0 1px 3px #000; }
+.player-buttons { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.skip span { position: absolute; top: 20px; left: 0; right: 0; text-align: center; font-size: 9px; font-weight: 800; }
+.player-volume { display: flex; align-items: center; }
+.player .player-volume input { width: 0; opacity: 0; transition: width .2s, opacity .2s; }
+.player .player-volume:hover input, .player .player-volume:focus-within input { width: 90px; opacity: 1; }
+.player .player-volume input::-webkit-slider-runnable-track { background: linear-gradient(90deg, #fff var(--progress, 100%), #ffffff4d var(--progress, 100%)); }
+.player .player-volume input::-webkit-slider-thumb { background: #fff; }
+.player-title { flex: 1; min-width: 0; padding: 0 12px; text-align: center; font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.player:not(.paused) .icon-play, .player.paused .icon-pause, .player:not(.muted) .icon-muted, .player.muted .icon-sound,
+.player:not(.fullscreen) .icon-exit, .player.fullscreen .icon-enter { display: none; }
+.tracks-menu { position: absolute; right: 28px; bottom: 112px; display: flex; gap: 28px; max-width: calc(100% - 56px); max-height: 50vh; overflow-y: auto; padding: 18px 22px; border-radius: 4px; background: #262626f2; }
+.tracks-menu > div { width: 170px; }
+.tracks-menu h3 { margin: 0 0 8px; font-size: 14px; }
+.tracks-menu p { margin: 8px 0 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
+.player .tracks-menu button { display: block; width: 100%; height: auto; padding: 7px 0 7px 22px; color: var(--muted); font-size: 13px; text-align: left; overflow-wrap: anywhere; }
+.player .tracks-menu button:hover, .player .tracks-menu button[aria-checked=true] { color: #fff; }
+.tracks-menu button[aria-checked=true]::before { content: '✓'; position: absolute; left: 2px; }
+.player-spinner { position: absolute; top: 50%; left: 50%; width: 64px; height: 64px; margin: -32px; border: 4px solid #ffffff33; border-top-color: var(--accent); border-radius: 50%; pointer-events: none; animation: player-spin .9s linear infinite; }
+.player-flash { position: absolute; top: 50%; left: 50%; display: grid; place-items: center; width: 96px; height: 96px; margin: -48px; border-radius: 50%; background: #00000099; font-size: 28px; font-weight: 700; opacity: 0; pointer-events: none; }
+.player-flash.show { animation: player-flash .6s ease-out; }
+@keyframes player-spin { to { transform: rotate(1turn); } }
+@keyframes player-flash { from { opacity: 1; transform: scale(.8); } to { opacity: 0; transform: scale(1.3); } }
+@media (prefers-reduced-motion: reduce) { .player-flash.show { animation-timing-function: step-end; } }
+
+/* Phones: big buttons in the middle, clear of notches and rounded corners. */
+.player.touch { --left: calc(16px + env(safe-area-inset-left)); --right: calc(16px + env(safe-area-inset-right)); cursor: default; }
+.player.touch button:hover svg { transform: none; }
+.player.touch button:active svg { transform: scale(.88); }
+.player.touch::before { content: ''; position: absolute; inset: 0; background: #00000066; pointer-events: none; transition: opacity .3s; }
+.player.touch.idle::before { opacity: 0; }
+.player.touch .player-top { padding: calc(8px + env(safe-area-inset-top)) var(--right) 40px var(--left); }
+.player.touch .player-bottom { padding: 40px var(--right) calc(8px + env(safe-area-inset-bottom)) var(--left); }
+.player.touch .player-warning { top: calc(64px + env(safe-area-inset-top)); left: var(--left); right: var(--right); }
+.player.touch #play, .player.touch .skip { position: fixed; top: 50%; left: 50%; width: 72px; height: 72px; margin: -36px; }
+.player.touch #back { margin-left: -146px; }
+.player.touch #forward { margin-left: 74px; }
+.player.touch #play svg { width: 60px; height: 60px; }
+.player.touch .skip svg { width: 44px; height: 44px; }
+.player.touch .skip span { top: 32px; font-size: 11px; }
+.player.touch .player-spinner { width: 88px; height: 88px; margin: -44px; }
+.player.touch .player-flash { width: 80px; height: 80px; margin: -40px; }
+.player.touch .player-flash[data-side=back] { margin-left: -150px; }
+.player.touch .player-flash[data-side=forward] { margin-left: 70px; }
+.player.touch #fullscreen, .player.touch .player-volume input, .player.touch:not(.muted) .player-volume { display: none; }
+.player.touch .player-title { padding: 0; text-align: left; }
+.player.touch input[type=range] { height: 36px; }
+.player.touch input[type=range]::-webkit-slider-thumb { width: 20px; height: 20px; margin-top: -8px; }
+.player.touch .player-preview { bottom: 40px; width: 160px; }
+.player.touch .tracks-menu { flex-wrap: wrap; gap: 14px 28px; right: var(--right); bottom: calc(64px + env(safe-area-inset-bottom)); max-width: calc(100% - var(--left) - var(--right)); max-height: calc(100dvh - 84px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overscroll-behavior: contain; }
+.player.touch .tracks-menu > div { flex: 1 1 190px; }
+.player.touch .tracks-menu button { min-height: 44px; font-size: 15px; }
+.player.touch .tracks-menu p { font-size: 12px; }
+.player.touch:not(.idle) > video::-webkit-media-text-track-container { transform: translateY(-84px); }
+.add-subtitles { position: relative; display: flex; align-items: center; min-height: 44px; padding-left: 22px; overflow: hidden; color: #fff; font-size: 15px; font-weight: 700; }
+.add-subtitles input { position: absolute; inset: 0; opacity: 0; font-size: 0; cursor: pointer; }

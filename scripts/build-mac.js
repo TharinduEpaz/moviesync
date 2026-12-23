@@ -1,11 +1,8 @@
-import { mkdtemp, mkdir, readdir, readFile, writeFile, access, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { validateConnection } from '../desktop/config.js';
-import { acquireVlc } from './vlc-bundle.js';
 
 if (process.platform !== 'darwin') throw new Error('Build the macOS app on a Mac.');
 const [target = 'dmg', arch = 'arm64', ...extra] = process.argv.slice(2);
@@ -30,12 +27,6 @@ if (!preview) {
     }
   }
 }
-const vlcApp = process.env.MOVIESYNC_VLC_APP ? resolve(process.env.MOVIESYNC_VLC_APP) : await acquireVlc(arch);
-await access(join(vlcApp, 'Contents', 'MacOS', 'VLC'));
-await promisify(execFile)('/usr/bin/codesign', ['--verify', '--deep', '--strict', vlcApp]);
-const { stdout: architectures } = await promisify(execFile)('/usr/bin/lipo', ['-archs', join(vlcApp, 'Contents', 'MacOS', 'VLC')]);
-// lipo names Intel "x86_64"; electron-builder calls it "x64".
-if (!architectures.trim().split(/\s+/).includes(arch === 'x64' ? 'x86_64' : arch)) throw new Error(`The bundled VLC must support ${arch}. Set MOVIESYNC_VLC_APP to a matching VLC.app.`);
 const temporary = await mkdtemp(join(tmpdir(), 'moviesync-build-'));
 async function run(binary, args, env = process.env) {
   await new Promise((accept, reject) => {
@@ -52,7 +43,7 @@ try {
   // then export completed artifacts to the project after signing is finished.
   await run(process.execPath, [resolve('node_modules/electron-builder/cli.js'), '--mac', target, `--${arch}`, '--publish', 'never',
     `--config.directories.output=${temporary}`, ...(preview ? ['--config.artifactName=MovieSync-${version}-preview-${arch}.${ext}'] : []), ...builderArgs],
-  { ...process.env, MOVIESYNC_BUILD_CONFIG: configFile, MOVIESYNC_BUILD_VLC: vlcApp });
+  { ...process.env, MOVIESYNC_BUILD_CONFIG: configFile });
   await mkdir(output, { recursive: true });
   const { version } = JSON.parse(await readFile('package.json', 'utf8'));
   const archive = join(output, `MovieSync-${version}${preview ? '-preview' : ''}-${arch}.zip`);

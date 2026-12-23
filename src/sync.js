@@ -5,6 +5,9 @@ import { positionAt } from './protocol.js';
 export class SyncEngine {
   constructor({ player, send, now = Date.now, log = console.log }) {
     Object.assign(this, { player, send, now, log });
+    // How long a player's reported state can lag behind commands. Zero means it
+    // never does, so quick successive actions by the viewer all count.
+    this.settleMs = player.settleMs ?? 1000;
     this.offset = 0;
     this.bestRtt = Infinity;
     this.state = null;
@@ -32,15 +35,17 @@ export class SyncEngine {
     const observedAt = this.now();
     const actual = await this.player.status();
     const now = this.now();
-    // The VLC sample was taken during the HTTP round trip, approximately halfway.
+    // The sample was taken during the player's round trip, approximately halfway.
     const sampledAt = (observedAt + now) / 2;
-    if (actual.duration <= 0) throw new Error('VLC has no playable movie loaded.');
-    if (this.itemId !== undefined && actual.itemId !== this.itemId) throw new Error('The VLC movie changed. Restart MovieSync with the new file.');
+    if (actual.duration <= 0) throw new Error('No playable movie is loaded.');
+    if (this.itemId !== undefined && actual.itemId !== this.itemId) throw new Error('The movie changed during playback.');
     this.itemId = actual.itemId;
     if (!this.state) { this.previous = { ...actual, at: sampledAt }; return actual; }
     if (this.pendingSince !== null) {
       if (now - this.pendingSince > 5000) throw new Error('Relay stopped acknowledging controls. Reconnecting.');
-      this.previous = { ...actual, at: sampledAt };
+      // Keep the published sample when the player is exact, so anything the
+      // viewer does while waiting is still noticed afterwards.
+      if (this.settleMs) this.previous = { ...actual, at: sampledAt };
       return actual;
     }
     const previous = this.previous;
@@ -76,7 +81,7 @@ export class SyncEngine {
       const rate = this.state.playing && Math.abs(drift) > 0.2 ? (drift > 0 ? 1.03 : 0.97) : 1;
       if (Math.abs(actual.rate - rate) > 0.005) { await this.player.rate(rate); changed = true; }
     }
-    if (repositioned || remoteChanged) this.suppressUntil = this.now() + 1000;
+    if (repositioned || remoteChanged) this.suppressUntil = this.now() + this.settleMs;
     this.appliedRevision = this.state.revision;
     this.force = false;
     // Re-sample after commands so the next poll compares against their result.

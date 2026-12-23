@@ -38,7 +38,7 @@ export async function runAgent({ url, room, secret, player, media, signal, log =
         if (message.type === 'joined') {
           joined = true; retries = 0;
           onEvent({ type: 'joined', room });
-          log(`Joined ${room}. Use VLC to play, pause, or seek. Ctrl+C leaves the room.`);
+          log(`Joined ${room}. Play, pause and seek are shared.`);
           const ping = () => {
             if (Date.now() - lastPong > 15_000) return ws.terminate();
             if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'ping', sentAt: Date.now() }));
