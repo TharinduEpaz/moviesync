@@ -46,6 +46,7 @@
     "artifactName": "MovieSync-${version}-${arch}.${ext}",
     "mac": {
       "identity": "-",
+      "signIgnore": ["/VLC\\.app($|/)"],
       "icon": "desktop/icon.icns",
       "category": "public.app-category.entertainment",
       "hardenedRuntime": true,
@@ -72,7 +73,7 @@
       "artifactName": "MovieSync-${version}-${arch}.${ext}"
     },
     "deb": {
-      "depends": ["libgtk-3-0", "libnotify4", "libnss3", "libxss1", "libxtst6", "xdg-utils", "libatspi2.0-0", "libuuid1", "libsecret-1-0"]
+      "depends": ["libgtk-3-0", "libnotify4", "libnss3", "libxss1", "libxtst6", "xdg-utils", "libatspi2.0-0", "libuuid1", "libsecret-1-0", "vlc"]
     },
     "nsis": {
       "oneClick": false,
@@ -105,6 +106,7 @@
   "devDependencies": {
     "electron": "^45.7.0",
     "electron-builder": "^26.18.0",
+    "koffi": "2.14.1",
     "playwright": "^1.66.0"
   },
   "overrides": {

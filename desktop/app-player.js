@@ -42,14 +42,21 @@ export class AppPlayer {
 }
 
 // Opens a movie, paused, in the app's window.
-export async function openMovie(file, { bridge, source, signal }) {
+export async function openMovie(file, { bridge, source, signal, audio }) {
   const { size } = await stat(file);
-  const close = () => bridge.call('close').catch(() => {});
+  let stopAudio;
+  const close = async () => {
+    stopAudio?.();
+    await bridge.call('close').catch(() => {});
+  };
   try {
     const opened = await bridge.call('open', { ...await source(file), size }, { timeout: 45_000, signal });
     if (!opened.supported) throw new Error(UNSUPPORTED);
     // Without this check, sound the app can't decode would just be missing.
-    if (!opened.audio && await hasAudioTrack(file)) throw new Error(UNSUPPORTED_SOUND);
+    if (!opened.audio && await hasAudioTrack(file)) {
+      if (!audio) throw new Error(UNSUPPORTED_SOUND);
+      stopAudio = await audio(file, signal);
+    }
     signal.throwIfAborted();
     return { player: new AppPlayer(bridge), close, media: { duration: opened.duration, size } };
   } catch (error) { await close(); throw error; }

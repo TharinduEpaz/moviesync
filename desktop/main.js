@@ -7,7 +7,9 @@ import { listMovies, moviesDirectory } from './library.js';
 import { loadServer, validateConnection } from './config.js';
 import { DesktopSession } from './session.js';
 import { ConnectionStore, decodeInvite, encodeInvite, testConnection, listRooms } from './settings.js';
+import { openVlc } from './mac-vlc.js';
 import { PlayerBridge, openMovie } from './app-player.js';
+import { audioFallback } from './audio.js';
 import { serveFile } from './media.js';
 import { findSubtitles, readSubtitles } from './subtitles.js';
 
@@ -19,7 +21,7 @@ let session;
 // The one movie the page may load, under an address that changes every time.
 let openMedia = null;
 let store;
-let connectionSource = null;
+let savedProfile = null;
 let defaultServer = '';
 let shuttingDown = false;
 let sleepBlocker;
@@ -35,9 +37,9 @@ function connectionSummary() {
   const connection = session?.connection;
   if (!connection) return null;
   const url = new URL(connection.server); url.pathname = '/';
-  const summary = { server: url.href.replace(/\/$/, ''), room: connection.room, source: connectionSource };
+  const summary = { server: url.href.replace(/\/$/, ''), room: connection.room, source: 'saved' };
   // Tell people when the secret couldn't use the system keyring (some Linux desktops).
-  if (connectionSource === 'saved' && store?.protection === 'basic') summary.protection = 'basic';
+  if (store?.protection === 'basic') summary.protection = 'basic';
   return summary;
 }
 function broadcast(state) {
@@ -67,20 +69,23 @@ async function boot() {
   if (!app.isPackaged) {
     try { process.loadEnvFile(join(directory, '..', '.env')); } catch { /* Development only. */ }
   }
-  // Remember the server address, but never mark a room connected on startup.
+  // A saved profile is only a candidate until the relay verifies it.
   store = new ConnectionStore({ file: join(app.getPath('userData'), 'connection.json'), safeStorage });
-  try { defaultServer = await store.loadServer(); }
+  try { savedProfile = await store.profile(); }
   catch { console.warn('MovieSync: saved connection settings could not be read.'); }
   if (!defaultServer) {
     try { defaultServer = await loadServer({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, root: join(directory, '..') }); }
     catch { /* People can enter a server address in setup. */ }
   }
-  const bridge = new PlayerBridge((message) => {
+  const mac = process.platform === 'darwin';
+  const bridge = mac ? null : new PlayerBridge((message) => {
     if (!window || window.isDestroyed()) throw new Error('The window is closed.');
     window.webContents.send('player:command', message);
   });
+  const audio = mac ? null : audioFallback(bridge, handle, () => session.audioFailed());
   session = new DesktopSession({ emit: broadcast, connection: null,
-    open: (file, options) => openMovie(file, { ...options, bridge, source: publishMovie }) });
+    open: mac ? (file, options) => openVlc(file, { ...options, resources: app.isPackaged ? process.resourcesPath : undefined })
+      : (file, options) => openMovie(file, { ...options, bridge, audio, source: publishMovie }) });
   const resources = new Map([['/index.html', 'index.html'], ['/styles.css', 'styles.css'], ['/renderer.js', 'renderer.js'], ['/icon.svg', 'icon.svg'],
     ...['player-view.js', 'player.css', 'video-player.js'].map((name) => [`/src/${name}`, `../src/${name}`])]);
   protocol.handle('moviesync', async (request) => {
@@ -101,24 +106,34 @@ async function boot() {
   });
   // The secret never crosses into the renderer: it can be replaced or copied
   // inside an invite code (by the main process), but not read back.
-  handle('app:init', () => ({ state: session.state, version: app.getVersion(), connection: connectionSummary(), defaultServer }));
+  handle('app:init', () => ({ state: session.state, version: app.getVersion(), connection: connectionSummary(), savedProfile, defaultServer }));
   handle('settings:rooms', (server) => listRooms(server));
   handle('settings:save', async (input) => {
     if (session.active) throw new Error('Leave movie night before changing the connection.');
     let next;
     if (typeof input?.invite === 'string' && input.invite.trim()) next = decodeInvite(input.invite);
     else {
-      let secret = typeof input?.secret === 'string' ? input.secret : '';
-      if (!secret && session.connection && input?.room === session.connection.room) {
-        const candidate = validateConnection({ server: input?.server, room: input.room, secret: session.connection.secret });
-        if (candidate.server === session.connection.server) secret = session.connection.secret;
+      const secret = typeof input?.secret === 'string' ? input.secret : '';
+      if (!secret) {
+        const target = validateConnection({ server: input?.server, room: input?.room, secret: 'connection-discovery' });
+        const matches = (profile) => profile?.server === target.server && profile.room === target.room;
+        if (matches(savedProfile)) {
+          const saved = session.connection || await store.load().catch(() => null);
+          if (!matches(saved)) throw new Error('Couldn’t unlock the saved password. Enter it again or disconnect.');
+          await testConnection(saved).catch((error) => {
+            if (error.code === 'AUTH_REJECTED') throw new Error('The saved password was rejected. Enter the current room password.');
+            throw error;
+          });
+          session.connection = saved;
+          return connectionSummary();
+        }
+        throw new Error('Enter this room’s password, or paste an invite code.');
       }
-      if (!secret) throw new Error('Enter this room’s password, or paste an invite code.');
       next = validateConnection({ server: input?.server, room: input?.room, secret });
     }
     await testConnection(next);
     session.connection = await store.save(next);
-    connectionSource = 'saved';
+    savedProfile = { server: next.server, room: next.room };
     return connectionSummary();
   });
   handle('settings:copy-invite', () => {
@@ -129,7 +144,7 @@ async function boot() {
     if (session.active) throw new Error('Leave movie night before changing the connection.');
     await store.clear();
     session.connection = null;
-    connectionSource = null;
+    savedProfile = null;
     return connectionSummary();
   });
   handle('movies:list', async () => {
@@ -149,8 +164,9 @@ async function boot() {
     if (typeof input?.movie !== 'string' || !input.movie || input.movie.length > 4096) throw new Error('Choose a movie first.');
     return session.start({ movie: input.movie, solo });
   });
-  handle('player:reply', (reply) => bridge.reply(reply));
-  handle('session:stop', () => session.stop());
+  if (bridge) handle('player:reply', (reply) => bridge.reply(reply));
+  handle('session:rejoin', () => session.rejoin());
+  handle('session:stop', (keepPlaying) => session.stop({ keepPlaying: keepPlaying === true }));
   Menu.setApplicationMenu(Menu.buildFromTemplate(process.platform === 'darwin' ? [
     { label: 'MovieSync', submenu: [{ role: 'about' }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] },
     { role: 'editMenu' }, { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'zoom' }, { role: 'close' }] },
@@ -183,6 +199,6 @@ function createWindow() {
 app.on('before-quit', (event) => {
   if (shuttingDown || !session) return;
   event.preventDefault(); shuttingDown = true;
-  session.stop().finally(() => app.quit());
+  session.stop({ keepPlaying: true }).finally(() => app.quit());
 });
 app.on('window-all-closed', () => app.quit());

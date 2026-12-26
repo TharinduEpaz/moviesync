@@ -33,19 +33,21 @@
         <button id="save-connection" type="button" class="primary">Connect</button>
         <button id="copy-invite" type="button" class="secondary" hidden>Copy invite code</button>
         <button id="close-setup" type="button" class="text-button" hidden>Cancel</button>
-        <button id="forget-connection" type="button" class="text-button" hidden>Forget this connection</button>
+        <button id="forget-connection" type="button" class="text-button" hidden>Disconnect</button>
       </div>
     </section>
     <header class="hero">
       <div class="hero-art" aria-hidden="true"><div class="orbit"></div><div class="beam"></div></div>
       <div class="hero-content">
         <p class="eyebrow"><span class="brand-mark">M</span> <span id="hero-room-name">BETTER TOGETHER</span></p>
-        <p id="hero-connection-status" class="hero-connection-status" role="status" hidden>Successfully connected</p>
+        <p id="hero-connection-status" class="hero-connection-status" role="status" hidden>Successfully connected <button id="disconnect" class="text-button" type="button">Disconnect</button></p>
         <h1 id="featured-title">Your next<br>movie night.</h1>
         <p id="featured-description" class="hero-description">Your favorite movies. Your favorite person.<br>Pick something to watch and we’ll keep you in sync.</p>
         <div class="hero-actions">
           <button id="join" type="button" class="primary" disabled><span aria-hidden="true">▶</span> Watch together</button>
           <button id="watch-alone" type="button" class="secondary" disabled>Watch alone</button>
+          <button id="rejoin" type="button" class="primary" hidden>Rejoin room</button>
+          <button id="detach" type="button" class="secondary" hidden>Leave and keep playing</button>
           <button id="leave" type="button" class="primary secondary" hidden>Leave movie night</button>
           <button id="open-folder" class="secondary add-button" type="button"><span aria-hidden="true">＋</span> Add movies</button>
         </div>

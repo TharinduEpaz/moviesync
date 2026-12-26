@@ -42,11 +42,15 @@ No output means the signature check passed. Share any error output with the deve
 
 ## Start a movie night
 
+On first launch, choose a room and enter its password or use an invite code. MovieSync remembers the last room on this Mac and checks it when you reopen the app. macOS may ask for Keychain access. Click **Disconnect** to remove the saved room and password.
+
 1. Click **Add movies** to open `~/Movies/moviesync`.
 2. Put your movie in that folder. Your partner needs the same movie file on their Mac.
 3. Select the movie in MovieSync and click **Watch together** on both Macs.
-4. Wait for **You’re both here**, then use the movie player's controls.
-5. Click the arrow at the top left when finished.
+4. Wait for **You’re both here**, then use the movie player's controls. Macs open a dedicated VLC window. Choose **Subtitle → Sub Track** in VLC to select embedded subtitles.
+5. Click **Stop movie** to close VLC, or **Leave and keep playing** to watch locally. Your room stays saved.
+
+If MovieSync shows **Sync lost**, keep watching in VLC or select **Rejoin room**. Rejoining can change your position to match your partner. Quitting MovieSync while the movie is playing also leaves VLC open.
 
 ## Build an installer from source
 
@@ -56,4 +60,4 @@ From the project folder on your development Mac, with dependencies installed and
 npm run dist:mac
 ```
 
-The Apple Silicon DMG and ZIP are created in `dist/`. Keep these installers private because they contain your movie-night connection credentials.
+The Apple Silicon DMG and ZIP are created in `dist/`. The installer can include the server address. Room credentials are stored locally after you connect.

@@ -35,10 +35,10 @@ try {
   assert.equal(await page.evaluate(() => typeof window.process), 'undefined');
   assert.equal(await application.evaluate(({ app }) => app.getPath('userData')), profile);
   const data = await page.evaluate(() => window.moviesync.init());
-  assert.deepEqual(Object.keys(data).sort(), ['connection', 'defaultServer', 'state', 'version']);
+  assert.deepEqual(Object.keys(data).sort(), ['connection', 'defaultServer', 'savedProfile', 'state', 'version']);
   assert.equal(data.connection, null);
   assert.deepEqual(await page.evaluate(() => Object.keys(window.moviesync).sort()),
-    ['copyInvite', 'forgetConnection', 'init', 'listMovies', 'listRooms', 'onPlayerCommand', 'onState', 'openMovies', 'saveConnection', 'start', 'stop']);
+    ['copyInvite', 'forgetConnection', 'init', 'listMovies', 'listRooms', 'onPlayerCommand', 'onState', 'openMovies', 'rejoin', 'saveConnection', 'start', 'stop']);
   assert.equal(await page.locator('#setup').isVisible(), true, 'A fresh install opens connection setup');
   assert.equal(await page.locator('#join').isDisabled(), true);
   await mkdir('artifacts', { recursive: true });
@@ -97,24 +97,49 @@ try {
 
   await application.close();
   page = await launch();
-  assert.equal(await page.locator('#setup').isVisible(), true, 'Every launch requires an explicit connection');
-  assert.equal((await page.evaluate(() => window.moviesync.init())).connection, null);
-  assert.equal(await page.locator('#server').inputValue(), `${server}/ws`, 'Server address is remembered');
-  await page.waitForFunction(() => !document.querySelector('#room').disabled);
-  assert.equal(await page.locator('#room').inputValue(), '', 'No room is selected automatically');
-  assert.equal(await page.locator('#hero-room-name').innerText(), 'BETTER TOGETHER');
+  assert.equal(await page.locator('#setup').isVisible(), false);
+  assert.equal(await page.locator('#hero-room-name').textContent(), 'movie night');
+  assert.equal(await page.locator('#hero-connection-status').isVisible(), true);
+  assert.equal(relay.rooms.size, 0);
+  assert.equal(await readFile(join(profile, 'connection.json'), 'utf8'), saved);
+  assert.equal(JSON.stringify(await page.evaluate(() => window.moviesync.init())).includes(secret), false);
+  console.log('PASS: restart verifies the saved room without taking a viewer slot');
+
+  await application.close();
+  const port = relay.server.address().port;
+  await new Promise(resolve => relay.server.close(resolve));
+  page = await launch();
   assert.equal(await page.locator('#hero-connection-status').isVisible(), false);
-  await page.locator('#room').selectOption('movie-night');
-  await page.locator('#secret').fill(secret);
+  assert.equal(await page.locator('#room').inputValue(), 'movie-night');
+  assert.equal(await readFile(join(profile, 'connection.json'), 'utf8'), saved);
+  relay.server.listen(port, '127.0.0.1'); await once(relay.server, 'listening');
   await page.locator('#save-connection').click();
   await page.waitForFunction(() => document.querySelector('#setup').hidden);
-  assert.equal(await page.locator('#hero-room-name').innerText(), 'movie night');
+  console.log('PASS: offline startup retains credentials for a retry without retyping');
+
+  await application.close();
+  const newPassword = 'changed-room-password';
+  await editRooms(roomsFile, async rooms => {
+    rooms[rooms.findIndex(room => room.name === 'movie-night')] = await passwordRecord('movie-night', newPassword);
+  });
+  page = await launch();
+  assert.equal(await page.locator('#hero-connection-status').isVisible(), false);
+  assert.match(await page.locator('#setup-status').innerText(), /saved password was rejected/);
+  await page.locator('#secret').fill(newPassword);
+  await page.locator('#save-connection').click();
+  await page.waitForFunction(() => document.querySelector('#setup').hidden);
+  await application.close();
+  page = await launch();
   assert.equal(await page.locator('#hero-connection-status').isVisible(), true);
-  console.log('PASS: restart remembers only server, and room selection and connection are explicit');
+  console.log('PASS: a changed password requires an update and is remembered after restart');
   page.on('dialog', (dialog) => dialog.accept());
-  await page.locator('#open-setup').click();
-  await page.locator('#forget-connection').click();
+  await page.locator('#disconnect').click();
   await page.waitForFunction(() => document.querySelector('#forget-connection').hidden && !document.querySelector('#setup').hidden);
   await assert.rejects(readFile(join(profile, 'connection.json')), { code: 'ENOENT' });
-  console.log('PASS: forgetting connection leaves the app disconnected');
+  await application.close();
+  page = await launch();
+  assert.equal(await page.locator('#setup').isVisible(), true);
+  assert.equal(await page.locator('#hero-connection-status').isVisible(), false);
+  assert.equal((await page.evaluate(() => window.moviesync.init())).savedProfile, null);
+  console.log('PASS: disconnect clears credentials across restarts');
 } finally { await application?.close(); await relay.close(); await rm(profile, { recursive: true, force: true }); }

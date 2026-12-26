@@ -106,3 +106,54 @@ test('unconfigured previews cannot start a session', () => {
   const session = new DesktopSession({ emit() {} });
   assert.throws(() => session.start({ movie: 'film.mkv', ...config }), /Set up the connection/);
 });
+
+test('VLC stays local after rejection, can rejoin paused and detaches on quit', async () => {
+  let launches = 0, attempts = 0, detached = 0, closed = 0;
+  const local = Promise.withResolvers(), rejoined = Promise.withResolvers();
+  const player = { status: async () => ({ playing: false, position: 12, duration: 60 }) };
+  const session = new DesktopSession({ connection: config, resolveFile: async file => file,
+    emit(state) { if (state.phase === 'local' && state.playback) local.resolve(state); },
+    open: async () => {
+      launches++;
+      return { player, media: {}, close() { closed++; }, detach() { detached++; } };
+    },
+    agent: async options => {
+      if (++attempts === 1) throw new Error(config.secret);
+      rejoined.resolve(options.player);
+      await new Promise(resolve => options.signal.addEventListener('abort', resolve, { once: true }));
+    },
+  });
+  session.start({ movie: 'film.mkv' });
+  const state = await local.promise;
+  assert.equal(state.playback.playing, false);
+  assert.equal(JSON.stringify(state).includes(config.secret), false);
+  session.rejoin();
+  assert.equal(await rejoined.promise, player);
+  await session.stop({ keepPlaying: true });
+  assert.deepEqual({ launches, attempts, detached, closed }, { launches: 1, attempts: 2, detached: 1, closed: 0 });
+  assert.equal(session.state.phase, 'idle');
+});
+
+test('only explicit Stop closes VLC during local fallback, and VLC exit releases the session', async () => {
+  for (const manualStop of [true, false]) {
+    let closed = 0, detached = 0, exit;
+    const ready = Promise.withResolvers();
+    const session = new DesktopSession({ connection: config, resolveFile: async file => file,
+      emit(state) { if (state.phase === 'local') ready.resolve(); },
+      open: async (file, options) => {
+        exit = options.onExit;
+        return { player: { status: async () => null }, media: {}, close() { closed++; }, detach() { detached++; } };
+      },
+      agent: async () => { throw new Error('Server is full'); },
+    });
+    session.start({ movie: 'film.mkv' });
+    const task = session.active.task;
+    await ready.promise;
+    if (manualStop) await session.stop();
+    else exit();
+    await task;
+    assert.equal(closed, Number(manualStop));
+    assert.equal(detached, Number(!manualStop));
+    assert.equal(session.state.phase, 'idle');
+  }
+});

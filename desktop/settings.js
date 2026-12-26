@@ -23,13 +23,13 @@ export class ConnectionStore {
     this.safeStorage.setUsePlainTextEncryption(true);
     return true;
   }
-  async loadServer() {
+  async profile() {
     let saved;
     try { saved = JSON.parse(await readFile(this.file, 'utf8')); }
-    catch (error) { if (error.code === 'ENOENT') return ''; throw error; }
-    // The address is not sensitive. Reading it must not decrypt the password
-    // or trigger Keychain access before someone explicitly connects.
-    return validateConnection({ server: saved.server, room: 'discovery', secret: 'connection-discovery' }).server;
+    catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+    // Only return public settings. Decrypt separately when authenticating.
+    const { server, room } = validateConnection({ server: saved.server, room: saved.room, secret: 'connection-discovery' });
+    return { server, room };
   }
   async load() {
     let saved;
@@ -69,7 +69,7 @@ export function testConnection({ server, room, secret }, { timeout = 8000 } = {}
     ws.on('open', () => ws.send(JSON.stringify({ type: room ? 'authenticate' : 'join', secret, room: room || 'connection-check', media: null, initial: null })));
     ws.on('close', (code) => {
       if (code === 4002 && !room) finish();
-      else if (code === 4003) finish(new Error('The server rejected this secret. Check the room name and password.'));
+      else if (code === 4003) finish(Object.assign(new Error('The server rejected this secret. Check the room name and password.'), { code: 'AUTH_REJECTED' }));
       else finish(new Error('The server closed the connection. Check the address and try again.'));
     });
     ws.on('message', (raw) => {
