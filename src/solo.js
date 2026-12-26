@@ -2,6 +2,11 @@
 export async function playAlone({ player, signal, onStart, onPlayback }) {
   await player.play();
   onStart();
+  await observePlayback({ player, signal, onPlayback });
+}
+
+// Observe local playback without changing the viewer’s play/pause choice.
+export async function observePlayback({ player, signal, onPlayback }) {
   while (!signal.aborted) {
     // One missed answer isn't a reason to close the movie.
     const status = await player.status().catch(() => null);

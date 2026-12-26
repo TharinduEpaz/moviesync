@@ -4,12 +4,29 @@ const invoke = async (name, ...args) => {
   if (!result.ok) throw new Error(result.error);
   return result.value;
 };
+// Follow the actual video clock, including local controls, remote seeks and buffering.
+let audioEvents;
+function followVideo(id) {
+  audioEvents?.abort();
+  audioEvents = new AbortController();
+  const video = document.getElementById('video');
+  const sync = (event) => {
+    const running = !video.paused && !video.ended && !video.seeking && video.readyState >= 3 && event?.type !== 'waiting';
+    invoke('audio:sync', { id, running, position: video.currentTime, speed: video.playbackRate,
+      volume: video.muted ? 0 : video.volume, jumped: event?.type === 'seeked' }).catch(() => {});
+  };
+  for (const name of ['playing', 'pause', 'waiting', 'seeking', 'seeked', 'timeupdate', 'ratechange', 'volumechange', 'ended']) {
+    video.addEventListener(name, sync, { signal: audioEvents.signal });
+  }
+  sync();
+}
 contextBridge.exposeInMainWorld('moviesync', {
   init: () => invoke('app:init'),
   listMovies: () => invoke('movies:list'),
   openMovies: () => invoke('movies:open'),
   start: (movie, { solo = false } = {}) => invoke('session:start', { movie, solo }),
-  stop: () => invoke('session:stop'),
+  rejoin: () => invoke('session:rejoin'),
+  stop: (keepPlaying = false) => invoke('session:stop', keepPlaying),
   listRooms: (server) => invoke('settings:rooms', server),
   saveConnection: (input) => invoke('settings:save', input),
   copyInvite: () => invoke('settings:copy-invite'),
@@ -18,7 +35,10 @@ contextBridge.exposeInMainWorld('moviesync', {
   onPlayerCommand: (callback) => {
     ipcRenderer.on('player:command', async (_event, { id, command, input }) => {
       let reply;
-      try { reply = { id, value: await callback(command, input) }; }
+      try {
+        if (command === 'close' || command === 'open') { audioEvents?.abort(); audioEvents = null; }
+        reply = { id, value: command === 'audio' ? followVideo(input) : await callback(command, input) };
+      }
       catch (error) { reply = { id, error: error?.message || 'Playback failed.' }; }
       invoke('player:reply', reply).catch(() => {});
     });

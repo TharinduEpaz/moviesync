@@ -2,7 +2,7 @@
 
 MovieSync lets two people watch the same movie on their Macs, Windows PCs, Linux computers, Android phones, iPhones or iPads, with play, pause, and seeking kept in sync. Each person has their own copy of the movie. MovieSync does not stream or upload the video.
 
-To host it yourself, you run a small server, then each viewer installs the MovieSync app and connects it to your server with an invite code. The server passes playback updates between the two viewers. The movie plays inside MovieSync. Viewers only need MovieSync and their movie file.
+To host it yourself, you run a small server, then each viewer installs the MovieSync app and connects it to your server with an invite code. The server passes playback updates between the two viewers. On Mac, movies open in the bundled VLC window. Other platforms play movies inside MovieSync. Viewers only need MovieSync and their movie file.
 
 This guide takes you from a fresh checkout to your first movie night.
 
@@ -160,7 +160,9 @@ npm run dist:win
 
 The installer appears in `dist/` as `MovieSync-Setup-0.2.0-x64.exe`. The setup wizard lets you choose whether to install for just you (no administrator rights needed) or for everyone on the computer, and where to install it. By default it goes in `%LOCALAPPDATA%\Programs\MovieSync`. It adds Start menu and desktop shortcuts. The build is not code-signed, so Windows SmartScreen may say it "protected your PC": click **More info**, then **Run anyway**.
 
-**Mac**, for Apple Silicon (M1 or newer) or Intel:
+**Mac**
+
+Both Mac builds use bundled VLC as the only player. Every movie opens in VLC’s own window. No extra build flag or separate VLC installation is needed. Use the first command for Apple Silicon and the second for Intel.
 
 ```sh
 npm run dist:mac
@@ -205,21 +207,23 @@ npm ci
 - **Android** (Android Studio, or the Android SDK with JDK 21): `npm run dist:android` makes `android/app/build/outputs/apk/debug/app-debug.apk`. `npm run android` opens the project in Android Studio instead, to run it on a phone or emulator.
 - **iOS** (a Mac with Xcode 15 or newer): `npm run ios` opens the project in Xcode. Choose your team under **Signing & Capabilities**, connect your iPhone, and click **Run**.
 
-The player is the same on phones and computers: `src/player-view.js` and `src/player.css`. Each time you change the screens in `mobile/web/` or the shared code in `src/`, run `npm run sync` in `mobile/` to copy it into both projects.
+Phones, Windows and Linux share these player files: `src/player-view.js` and `src/player.css`. Each time you change the screens in `mobile/web/` or the shared code in `src/`, run `npm run sync` in `mobile/` to copy it into both projects.
 
 **What phones play:** the phone's own player opens the movie, so the formats depend on the phone. iPhone and iPad play MP4, MOV and M4V files (H.264 or HEVC). Android plays MP4, and most MKV and WebM files too. Both viewers still need the same release, so if one of you watches on an iPhone, use an MP4 copy on both devices.
 
 <details>
 <summary>Builds with a prefilled server address</summary>
 
-If `client.config.json` exists when you run `npm run dist:mac`, only its server address is built into the Mac app. Copy `client.config.example.json` to start one. Rooms and passwords are selected in the app; the app starts disconnected on every launch. Windows builds are generic.
+If `client.config.json` exists when you run `npm run dist:mac`, only its server address is built into the Mac app. Copy `client.config.example.json` to start one. A fresh installation asks you to select a room and enter its password. Windows builds are generic.
 </details>
 
 ## 5. Connect the app
 
 The first time MovieSync opens, it asks how to connect.
 
-**If you run the server:** enter the server address (for example `wss://moviesync.example.com`), choose a room from the **Room name** dropdown, and enter its password, then click **Connect**. MovieSync checks them with the server before saving. Each time you open the app, choose a room and click **Connect**; the server address is remembered.
+**If you run the server:** enter the server address (for example `wss://moviesync.example.com`), choose a room from the **Room name** dropdown, and enter its password, then click **Connect**. MovieSync checks them with the server before saving. The desktop app remembers your last successful connection on this device. It verifies that room each time you open the app without occupying a viewer slot. **Watch together** joins the room.
+
+Ending playback keeps the saved room. **Disconnect** removes the saved room and password from this device. Connecting to a different room replaces the previous one. If the server is offline, click **Connect** once it is available again. Leave the password blank to retry the saved room. If the server rejects it, enter the new password.
 
 **To invite your partner:** click **Connection**, then **Copy invite code**, and send the code privately, for example in an encrypted chat. It contains your secret. Your partner pastes it into **Invite code** and clicks **Connect**.
 
@@ -232,16 +236,28 @@ On phones, tap **Connection** at the top of the screen. On a computer, the secre
 1. Open MovieSync and click **Add movies**. This opens your MovieSync movie folder: `~/Movies/moviesync` on a Mac, `Videos\moviesync` on Windows, `~/Videos/moviesync` on Linux.
 2. Put your movie in that folder. Your partner should put the same file in their folder.
 3. Select the movie and click **Watch together** on both computers.
-4. The movie opens inside MovieSync, paused. Wait for **You’re both here**, then play, pause and seek as you like: your partner's copy follows.
-5. Click the arrow at the top left (or **Leave movie night**) when you are done.
+4. The movie opens paused in VLC on Mac or inside MovieSync on other devices. Wait for **You’re both here**, then play, pause and seek as you like: your partner's copy follows.
+5. On Mac, click **Stop movie** to close VLC. On other platforms, use the back arrow or **Leave movie night**.
 
 **Watching alone:** choose a movie and press **Watch alone** to play it right away, on a computer or a phone. This needs no server, invite code or partner, and nothing is shared.
+
+**Mac playback**
+
+MovieSync opens a dedicated VLC window for both solo and shared movies. Choose **Subtitle → Sub Track** for embedded subtitles or **Subtitle → Add Subtitle File** for a separate file. Choose the language under **Audio → Audio Track**. These choices stay local. Use **Stop movie** to close that session’s VLC window.
+
+If the server rejects a connection, MovieSync shows **Sync lost** and leaves VLC playing or paused. **Rejoin room** uses the same VLC window and asks before matching the room’s position. Brief network interruptions still reconnect automatically.
+
+Choose **Leave and keep playing** or quit MovieSync to end synchronization and leave VLC open. After you leave, use VLC’s controls to finish the movie. The local VLC control interface stays active on this Mac until that VLC instance exits. The bundled player exits at the end of the playlist.
+
+**Other platforms**
 
 **Player controls:** move the mouse to show them. Point at the timeline to preview a scene. Keyboard: Space plays and pauses, ← and → skip 10 seconds, ↑ and ↓ change the volume, M mutes, F is full screen, and C turns subtitles on or off. Volume, audio language and subtitles are yours alone and aren't shared.
 
 **Subtitles:** put an `.srt` or `.vtt` file next to the movie with the same name, such as `Movie.srt` or `Movie.en.srt`. Subtitles stored *inside* the movie file aren't shown. On a phone, you pick the subtitle file instead (see below).
 
-**What plays:** most MP4, MKV, MOV and WebM files, with H.264, HEVC, VP9 or AV1 video and AAC, MP3, Opus or FLAC sound. HEVC depends on the computer's graphics hardware. AVI and WMV files, and movies whose sound is only Dolby (AC3) or DTS, don't play; MovieSync tells you when that's the reason. To convert a movie's sound without touching the picture, use `ffmpeg -i movie.mkv -map 0:v:0 -map 0:a -c:v copy -c:a aac movie-aac.mkv`, and give your partner the converted file.
+**What plays:** most MP4, MKV, MOV and WebM files, with H.264, HEVC, VP9 or AV1 video and AAC, MP3, Opus or FLAC sound. HEVC depends on the computer's graphics hardware. When the Windows or Linux player can show the picture but cannot decode any of the movie’s audio tracks, MovieSync automatically uses LibVLC for sound. This includes many Dolby Digital, Dolby Digital Plus and DTS files. The movie stays in the app, with the original video, subtitles and sync controls. The fallback uses the default audio track. It does not add support for unsupported video codecs or change mobile playback.
+
+Mac and Windows installers include the VLC runtime. For all Mac development playback and for unsupported audio on Windows development builds or Linux AppImage, install VLC 3 for your computer’s architecture (on Mac in Applications, on Windows in Program Files). The Debian package depends on VLC. See [VLC redistribution notes](desktop/third-party/VLC-NOTICES.txt) before distributing builds.
 
 **On a phone:** tap **Choose movie** and pick the file. On an iPhone, choose **Browse** (or **Choose File**) to use the original file: copies from the photo library can be compressed into a different file. Then tap **Watch together** or **Watch alone**. The movie fills the screen; turn the phone on its side for a bigger picture. The screen stays on while you watch. Keep MovieSync open while you watch: phones pause the movie in apps you switch away from. When you come back, MovieSync reconnects and brings you back in sync.
 

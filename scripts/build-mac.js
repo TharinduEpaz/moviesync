@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, readdir, readFile, writeFile, rm } from 'node:fs/promises';
+import { access, constants, mkdtemp, mkdir, readdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
@@ -12,7 +12,7 @@ const output = resolve(extra.find((value) => value.startsWith('--out='))?.slice(
 const builderArgs = extra.filter((value) => value !== '--preview' && !value.startsWith('--out='));
 let connection = null;
 // Configuration can prefill the server address. Room credentials are never
-// embedded: every launch starts with room selection and explicit connection.
+// embedded. The desktop app restores only locally saved rooms.
 if (!preview) {
   const file = process.env.MOVIESYNC_CLIENT_CONFIG || 'client.config.json';
   let text = null;
@@ -44,11 +44,14 @@ try {
   await run(process.execPath, [resolve('node_modules/electron-builder/cli.js'), '--mac', target, `--${arch}`, '--publish', 'never',
     `--config.directories.output=${temporary}`, ...(preview ? ['--config.artifactName=MovieSync-${version}-preview-${arch}.${ext}'] : []), ...builderArgs],
   { ...process.env, MOVIESYNC_BUILD_CONFIG: configFile });
+  const appFolder = join(temporary, arch === 'arm64' ? 'mac-arm64' : 'mac', 'MovieSync.app');
+  // Every Mac build uses the bundled VLC window, including previews.
+  await access(join(appFolder, 'Contents/Resources/VLC.app/Contents/MacOS/VLC'), constants.X_OK)
+    .catch((cause) => { throw new Error('Mac builds require a runnable bundled VLC executable.', { cause }); });
   await mkdir(output, { recursive: true });
   const { version } = JSON.parse(await readFile('package.json', 'utf8'));
   const archive = join(output, `MovieSync-${version}${preview ? '-preview' : ''}-${arch}.zip`);
   await rm(archive, { force: true });
-  const appFolder = join(temporary, arch === 'arm64' ? 'mac-arm64' : 'mac', 'MovieSync.app');
   await run('/usr/bin/ditto', ['-c', '-k', '--keepParent', '--sequesterRsrc', appFolder, archive]);
   // Export archives, rather than loose .app bundles, so File Provider cannot
   // alter the signature's metadata while the artifacts sit in Documents.

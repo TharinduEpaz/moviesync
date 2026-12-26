@@ -63,18 +63,29 @@ test('only movies the app can fully play are opened, with a clear reason otherwi
   await writeFile(file, 'V_MPEG4/ISO/AVC A_AC3');
   const { signal } = new AbortController();
   let commands;
-  const run = (opened) => {
+  const run = (opened, audio) => {
     commands = [];
     const bridge = new PlayerBridge(({ id, command }) => { commands.push(command); queueMicrotask(() => bridge.reply({ id, value: command === 'open' ? opened : undefined })); });
-    return openMovie(file, { signal, bridge, source: async () => ({ url: '/x', subtitles: [] }) });
+    return openMovie(file, { signal, bridge, audio, source: async () => ({ url: '/x', subtitles: [] }) });
   };
-  const movie = await run({ supported: true, duration: 60, audio: true });
+  const fallback = async (path, cancellation) => {
+    assert.equal(path, file);
+    assert.equal(cancellation, signal);
+    commands.push('audio');
+    return () => commands.push('stop audio');
+  };
+  const movie = await run({ supported: true, duration: 60, audio: true }, fallback);
   assert.deepEqual(movie.media, { duration: 60, size: 21 }); assert.deepEqual(commands, ['open']);
   await movie.close(); assert.deepEqual(commands, ['open', 'close']);
   await assert.rejects(run({ supported: false }), /Unsupported movie format/); assert.deepEqual(commands, ['open', 'close']);
   await assert.rejects(run({ supported: true, duration: 60, audio: false }), /Unsupported movie sound/); assert.deepEqual(commands, ['open', 'close']);
+  const dolby = await run({ supported: true, duration: 60, audio: false }, fallback);
+  assert.deepEqual(dolby.media, movie.media);
+  await dolby.close();
+  assert.deepEqual(commands, ['open', 'audio', 'stop audio', 'close']);
   await writeFile(file, 'V_MPEG4/ISO/AVC'); // A movie that really is silent.
-  assert.equal((await run({ supported: true, duration: 60, audio: false })).media.duration, 60);
+  assert.equal((await run({ supported: true, duration: 60, audio: false }, fallback)).media.duration, 60);
+  assert.deepEqual(commands, ['open']);
 });
 
 test('the player bridge reports errors, timeouts and cancellation', async () => {

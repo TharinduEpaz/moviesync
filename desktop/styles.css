@@ -76,7 +76,7 @@ h2 { font-size: 19px; letter-spacing: -.3px; margin: 0; }
 .status { display: flex; align-items: center; gap: 9px; font-size: 12px; font-weight: 700; }
 .dot { width: 7px; height: 7px; flex-shrink: 0; border-radius: 50%; background: #808080; }
 .status[data-phase=connected] .dot { background: #46d369; }
-.status[data-phase=waiting] .dot, .status[data-phase=reconnecting] .dot { background: #e6b351; }
+.status[data-phase=local] .dot, .status[data-phase=waiting] .dot, .status[data-phase=reconnecting] .dot { background: #e6b351; }
 .status[data-phase=error] .dot { background: #e50914; }
 #session-detail, #playback { font-size: 11px; color: var(--muted); margin: 7px 0 0 16px; line-height: 1.6; }
 .session-badge { font-size: 8px; letter-spacing: 1.5px; color: #808080; white-space: nowrap; }
@@ -114,4 +114,5 @@ footer { display: flex; justify-content: space-between; gap: 12px; margin-top: 2
 #room-status { font-weight: 400; line-height: 1.4; }
 #room-status:empty { display: none; }
 
+.hero-connection-status button { margin-left: 10px; text-decoration: underline; }
 .hero-connection-status { color: #8fd694; font-size: 12px; margin: -8px 0 17px; }
